@@ -50,17 +50,14 @@ class _NovelChapterRealtime {
   _NovelChapterRealtime(this.novelId) {
     _channel = sb
         .channel('chapters:$novelId')
-        .onPostgresChanges(
-          event: PostgresChangeEvent.update,
-          schema: 'public',
-          table: 'chapters',
-          filter: PostgresChangeFilter(
-            type: PostgresChangeFilterType.eq,
-            column: 'novel_id',
-            value: novelId,
-          ),
+        // Broadcast do trigger DB gửi khi chương dịch xong / bản dịch đổi (backend mig 165).
+        // chapters không nằm trong publication → postgres_changes trước đây chưa từng nhận được gì.
+        .onBroadcast(
+          event: 'done',
           callback: (payload) {
-            final idx = payload.newRecord['chapter_index'];
+            // Callback nhận cả gói tin {type, event, payload: {...}}
+            final inner = payload['payload'];
+            final idx = inner is Map ? inner['chapter_index'] : payload['chapter_index'];
             if (idx is int) {
               for (final cb in Set.of(_watchers)) {
                 cb(idx);
