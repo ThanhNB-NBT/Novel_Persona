@@ -130,18 +130,25 @@ final searchProvider = FutureProvider.autoDispose.family<List<Rec>, SearchFilter
   ref,
   f,
 ) async {
+  // Có từ khoá → RPC search_novels (backend mig 163/164): dưới RLS ilike không dùng được index
+  // trigram, câu PostgREST quét cả bảng 120–150 ms; RPC ~6 ms. Chỉ lọc thì câu cũ đã nhanh.
+  if (f.query.isNotEmpty) {
+    // search_norm gom tên + tác giả Việt LẪN Trung, bỏ dấu sẵn → gõ "Toan Dan" ra "Toàn Dân…".
+    final rows = await sb.rpc('search_novels', params: {
+      'p_query': boDau(f.query).replaceAll(',', ' '),
+      'p_status': f.status,
+      'p_genre': f.genre,
+      'p_min_chapters': f.minChapters,
+      'p_sources': (f.sources == null || f.sources!.isEmpty) ? null : f.sources,
+      'p_limit': 60,
+    });
+    return List<Rec>.from(rows as List);
+  }
   var q = sb
       .from('novels')
       .select(novelCols)
       .eq('hidden', false)
       .eq('is_canonical', true);
-  if (f.query.isNotEmpty) {
-    // search_norm (migration 111) gom tên + tác giả Việt LẪN Trung, bỏ dấu sẵn →
-    // gõ "Toan Dan" ra "Toàn Dân…"; trước đây ilike thẳng thì ra 0 kết quả.
-    // Chữ Trung không có dấu nên boDau() để nguyên, tìm tên gốc vẫn chạy.
-    final s = boDau(f.query).replaceAll(',', ' ');
-    q = q.ilike('search_norm', '%$s%');
-  }
   if (f.minChapters > 0) q = q.gte('chapter_count_source', f.minChapters);
   if (f.status != null) q = q.eq('status', f.status!);
   if (f.genre != null) q = q.contains('genres', [f.genre!]);

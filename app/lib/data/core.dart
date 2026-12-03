@@ -21,6 +21,30 @@ final authStateProvider = StreamProvider<AuthState>(
 // ponytail: model = Map từ PostgREST, chưa cần freezed — thêm khi model phình/nhiều màn dùng chung
 typedef Rec = Map<String, dynamic>;
 
+/// Kéo đủ mọi trang qua trần [size] dòng/query của PostgREST. Trang đầu kèm tổng (count=exact)
+/// → các trang sau tải SONG SONG (truyện 3000 chương: 2 vòng mạng thay vì 4 nối tiếp).
+/// Trang cuối vẫn đầy (chương mới chèn giữa lúc tải / thiếu tổng) → tải bù nối tiếp. Mirror `fetchAllPages` của web.
+Future<List<Rec>> fetchAllPages(
+  Future<({List<Rec> data, int? count})> Function(int from, bool withCount) page, {
+  int size = 1000,
+}) async {
+  final first = await page(0, true);
+  final all = [...first.data];
+  if (first.data.length < size) return all;
+  final rest = await Future.wait([
+    for (var f = size; f < (first.count ?? 0); f += size) page(f, false),
+  ]);
+  for (final p in rest) {
+    all.addAll(p.data);
+  }
+  while (all.length % size == 0) {
+    final p = await page(all.length, false);
+    all.addAll(p.data);
+    if (p.data.length < size) break;
+  }
+  return all;
+}
+
 /// Tiến độ đọc trong 1 chương (0..1) — lưu local theo máy để khôi phục vị trí cuộn + hiện %.
 Future<void> saveChapterPercent(int novelId, int idx, double pct) =>
     prefs.setDouble('rp_${novelId}_$idx', pct.clamp(0, 1));
